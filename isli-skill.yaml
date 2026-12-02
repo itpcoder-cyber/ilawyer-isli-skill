@@ -1,0 +1,898 @@
+isli_version: "2.0"
+id: "ilawyer-isli-skill"
+name: "iLawyer ISLI Skill"
+description: "Query and manage the lawyer.wan.ma law practice: clients, cases, appointments, time entries, invoices, firm profile, and staff. Exposes all non-admin backend endpoints."
+version: "1.0.0"
+author: "lawyer.wan.ma"
+category: "workspace"
+
+runtime:
+  port: 8001
+  build:
+    context: "."
+    dockerfile: "Dockerfile"
+
+auth:
+  type: "internal_jwt"
+
+config:
+  - key: LAWYER_API_BASE_URL
+    label: "iLawyer Backend API URL"
+    description: "Base URL of the lawyer.wan.ma FastAPI backend"
+    default: "https://lawyer.wan.ma/api"
+    required: true
+    secret: false
+  - key: JWT_ALGORITHM
+    label: "JWT Algorithm"
+    description: "Algorithm used to verify ISLI X-Internal-Auth JWTs"
+    default: "HS256"
+    required: false
+    secret: false
+  - key: BACKEND_TIMEOUT
+    label: "Backend Timeout (seconds)"
+    description: "HTTP request timeout when calling the iLawyer backend"
+    default: "30"
+    required: false
+    secret: false
+  - key: LAWYER_SERVICE_EMAIL
+    label: "Service Account Email (Optional)"
+    description: "Fallback login email if ISLI JWT_SECRET differs from backend JWT_SECRET_KEY"
+    required: false
+    secret: false
+  - key: LAWYER_SERVICE_PASSWORD
+    label: "Service Account Password (Optional)"
+    description: "Fallback login password for the optional service account"
+    required: false
+    secret: true
+
+tools:
+  # ── Clients ────────────────────────────────────────────────────────────────
+  - name: "search_clients"
+    description: "Search active clients in the firm by name, email, phone, ID number, or company name."
+    endpoint: "search-clients"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        query:
+          type: string
+          description: "Free-text substring to search for."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+      required: ["query"]
+
+  - name: "list_clients"
+    description: "List active clients for the current user's firm."
+    endpoint: "list-clients"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "get_client"
+    description: "Get full details for a single client by UUID."
+    endpoint: "get-client"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          description: "Client UUID."
+      required: ["client_id"]
+
+  - name: "create_client"
+    description: "Create a new client in the current user's firm."
+    endpoint: "create-client"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        first_name: { type: string, description: "Client first name." }
+        last_name: { type: string, description: "Client last name." }
+        email: { type: string, description: "Email address (optional)." }
+        phone_number: { type: string, description: "Phone number (optional)." }
+        address: { type: string, description: "Physical address (optional)." }
+        id_number: { type: string, description: "Government or internal ID (optional)." }
+        type:
+          type: string
+          enum: ["INDIVIDUAL", "CORPORATE", "GOVERNMENT", "NONPROFIT"]
+          description: "Client classification."
+        company_name: { type: string, description: "Company display name when type is CORPORATE (optional)." }
+        tax_id: { type: string, description: "Tax identifier (optional)." }
+        notes: { type: string, description: "Free-form notes (optional)." }
+      required: ["first_name", "last_name"]
+
+  - name: "update_client"
+    description: "Update an existing client's information."
+    endpoint: "update-client"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          description: "Client UUID to update."
+        first_name: { type: string }
+        last_name: { type: string }
+        email: { type: string }
+        phone_number: { type: string }
+        address: { type: string }
+        id_number: { type: string }
+        type:
+          type: string
+          enum: ["INDIVIDUAL", "CORPORATE", "GOVERNMENT", "NONPROFIT"]
+        company_name: { type: string }
+        tax_id: { type: string }
+        notes: { type: string }
+      required: ["client_id"]
+
+  - name: "delete_client"
+    description: "Soft-deactivate a client record."
+    endpoint: "delete-client"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          description: "Client UUID to deactivate."
+      required: ["client_id"]
+
+  # ── Cases ──────────────────────────────────────────────────────────────────
+  - name: "search_cases"
+    description: "Search cases / matters in the firm by title, case number, court number, opposing party, or counsel."
+    endpoint: "search-cases"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        query:
+          type: string
+          description: "Free-text substring to search for."
+        status:
+          type: string
+          description: "Optional exact status filter (e.g. OPEN, CLOSED, ONHOLD)."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+      required: ["query"]
+
+  - name: "list_cases"
+    description: "List cases / matters for the current user's firm."
+    endpoint: "list-cases"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "get_case"
+    description: "Get full details for a single case including linked clients."
+    endpoint: "get-case"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        case_id:
+          type: string
+          format: uuid
+          description: "Case UUID."
+      required: ["case_id"]
+
+  - name: "create_case"
+    description: "Create a new legal case / matter and optionally link clients."
+    endpoint: "create-case"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        title: { type: string, description: "Case title." }
+        case_number: { type: string, description: "Firm-internal case number." }
+        description: { type: string, description: "Detailed description (optional)." }
+        court_case_number: { type: string, description: "Court case number (optional)." }
+        status:
+          type: string
+          enum: ["OPEN", "CLOSED", "ONHOLD"]
+          description: "Case status."
+        type:
+          type: string
+          description: "Case type such as CIVIL, CRIMINAL, COMMERCIAL."
+        estimated_value:
+          type: number
+          description: "Estimated monetary value (optional)."
+        notes: { type: string, description: "Internal notes (optional)." }
+        opposing_party: { type: string, description: "Opposing party name (optional)." }
+        opposing_counsel: { type: string, description: "Opposing counsel name (optional)." }
+        next_hearing_date:
+          type: string
+          format: date-time
+          description: "Next hearing ISO date-time (optional)."
+        is_urgent:
+          type: boolean
+          description: "Flag urgent matters."
+        parent_case_id:
+          type: string
+          format: uuid
+          description: "Parent case UUID (optional)."
+        jurisdiction_id:
+          type: string
+          format: uuid
+          description: "Jurisdiction UUID."
+        lawyer_id:
+          type: string
+          format: uuid
+          description: "Assigned lawyer UUID."
+        client_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Clients to link to the case."
+      required: ["title", "case_number", "jurisdiction_id", "lawyer_id"]
+
+  - name: "update_case"
+    description: "Update an existing case / matter."
+    endpoint: "update-case"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        case_id:
+          type: string
+          format: uuid
+          description: "Case UUID to update."
+        title: { type: string }
+        description: { type: string }
+        case_number: { type: string }
+        court_case_number: { type: string }
+        status:
+          type: string
+          enum: ["OPEN", "CLOSED", "ONHOLD"]
+        type: { type: string }
+        estimated_value: { type: number }
+        notes: { type: string }
+        opposing_party: { type: string }
+        opposing_counsel: { type: string }
+        next_hearing_date:
+          type: string
+          format: date-time
+        is_urgent: { type: boolean }
+        parent_case_id:
+          type: string
+          format: uuid
+        jurisdiction_id:
+          type: string
+          format: uuid
+        lawyer_id:
+          type: string
+          format: uuid
+        client_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required: ["case_id"]
+
+  # ── Appointments ──────────────────────────────────────────────────────────
+  - name: "list_appointments"
+    description: "List appointments for the firm, optionally filtered by lawyer and date range."
+    endpoint: "list-appointments"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        lawyer_id:
+          type: string
+          format: uuid
+          description: "Filter by assigned lawyer UUID (optional)."
+        start_date:
+          type: string
+          format: date
+          description: "Filter from this ISO date inclusive (optional)."
+        end_date:
+          type: string
+          format: date
+          description: "Filter up to this ISO date inclusive (optional)."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "search_appointments"
+    description: "Search appointments by title, description, location, or notes."
+    endpoint: "search-appointments"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        query:
+          type: string
+          description: "Free-text substring to search for."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+      required: ["query"]
+
+  - name: "get_appointment"
+    description: "Get a single appointment by UUID."
+    endpoint: "get-appointment"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        appointment_id:
+          type: string
+          format: uuid
+          description: "Appointment UUID."
+      required: ["appointment_id"]
+
+  - name: "create_appointment"
+    description: "Create a new appointment for a lawyer, optionally linked to a client or case."
+    endpoint: "create-appointment"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        title: { type: string, description: "Appointment title." }
+        start_time:
+          type: string
+          format: date-time
+          description: "Start ISO date-time."
+        end_time:
+          type: string
+          format: date-time
+          description: "End ISO date-time."
+        lawyer_id:
+          type: string
+          format: uuid
+          description: "Assigned lawyer UUID."
+        client_id:
+          type: string
+          format: uuid
+          description: "Linked client UUID (optional)."
+        case_id:
+          type: string
+          format: uuid
+          description: "Linked case UUID (optional)."
+        description: { type: string, description: "Detailed description (optional)." }
+        location: { type: string, description: "Physical or virtual location (optional)." }
+        is_virtual: { type: boolean, description: "Whether this is a virtual meeting." }
+        meeting_type:
+          type: string
+          enum: ["VIRTUAL_CALL", "PHONE_CALL", "VIDEO_CALL"]
+          description: "Meeting medium (optional)."
+        meeting_link: { type: string, description: "Meeting URL (optional)." }
+        type:
+          type: string
+          enum: ["CLIENT_MEETING", "COURT", "INTERNAL"]
+          description: "Appointment category."
+        notes: { type: string, description: "Internal notes (optional)." }
+        status:
+          type: string
+          enum: ["SCHEDULED", "COMPLETED", "CANCELLED"]
+          description: "Appointment status."
+        is_billable:
+          type: boolean
+          description: "Whether the appointment is billable."
+        billable_amount:
+          type: number
+          description: "Billable amount if billable (optional)."
+      required: ["title", "start_time", "end_time", "lawyer_id"]
+
+  - name: "update_appointment"
+    description: "Update an existing appointment."
+    endpoint: "update-appointment"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        appointment_id:
+          type: string
+          format: uuid
+          description: "Appointment UUID to update."
+        title: { type: string }
+        description: { type: string }
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        location: { type: string }
+        is_virtual: { type: boolean }
+        meeting_type:
+          type: string
+          enum: ["VIRTUAL_CALL", "PHONE_CALL", "VIDEO_CALL"]
+        meeting_link: { type: string }
+        type:
+          type: string
+          enum: ["CLIENT_MEETING", "COURT", "INTERNAL"]
+        notes: { type: string }
+        status:
+          type: string
+          enum: ["SCHEDULED", "COMPLETED", "CANCELLED"]
+        is_billable: { type: boolean }
+        billable_amount: { type: number }
+        lawyer_id:
+          type: string
+          format: uuid
+        client_id:
+          type: string
+          format: uuid
+        case_id:
+          type: string
+          format: uuid
+      required: ["appointment_id"]
+
+  - name: "delete_appointment"
+    description: "Delete an appointment."
+    endpoint: "delete-appointment"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        appointment_id:
+          type: string
+          format: uuid
+          description: "Appointment UUID to delete."
+      required: ["appointment_id"]
+
+  # ── Time entries ──────────────────────────────────────────────────────────
+  - name: "list_time_entries"
+    description: "List time entries for the firm, optionally filtered by case, client, lawyer, or billed status."
+    endpoint: "list-time-entries"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        case_id:
+          type: string
+          format: uuid
+          description: "Filter by case UUID (optional)."
+        client_id:
+          type: string
+          format: uuid
+          description: "Filter by client UUID (optional)."
+        lawyer_id:
+          type: string
+          format: uuid
+          description: "Filter by lawyer UUID (optional)."
+        is_billed:
+          type: boolean
+          description: "Filter by billed status (optional)."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "get_time_entry"
+    description: "Get a single time entry by UUID."
+    endpoint: "get-time-entry"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        time_entry_id:
+          type: string
+          format: uuid
+          description: "Time entry UUID."
+      required: ["time_entry_id"]
+
+  - name: "create_time_entry"
+    description: "Log billable or non-billable time for a client and optional case. Requires a lawyer profile."
+    endpoint: "create-time-entry"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          description: "Client UUID the time is logged for."
+        case_id:
+          type: string
+          format: uuid
+          description: "Case UUID (optional)."
+        description: { type: string, description: "Description of work performed." }
+        start_time:
+          type: string
+          format: date-time
+          description: "Start ISO date-time."
+        end_time:
+          type: string
+          format: date-time
+          description: "End ISO date-time."
+        hours:
+          type: number
+          description: "Number of hours logged."
+        rate:
+          type: number
+          description: "Hourly rate."
+        is_billable:
+          type: boolean
+          description: "Whether the time is billable."
+        notes: { type: string, description: "Internal notes (optional)." }
+      required: ["client_id", "description", "start_time", "end_time", "hours", "rate"]
+
+  - name: "update_time_entry"
+    description: "Update an existing time entry."
+    endpoint: "update-time-entry"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        time_entry_id:
+          type: string
+          format: uuid
+          description: "Time entry UUID to update."
+        client_id:
+          type: string
+          format: uuid
+        case_id:
+          type: string
+          format: uuid
+        description: { type: string }
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        hours: { type: number }
+        rate: { type: number }
+        is_billable: { type: boolean }
+        notes: { type: string }
+      required: ["time_entry_id"]
+
+  - name: "delete_time_entry"
+    description: "Delete a time entry."
+    endpoint: "delete-time-entry"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        time_entry_id:
+          type: string
+          format: uuid
+          description: "Time entry UUID to delete."
+      required: ["time_entry_id"]
+
+  # ── Invoices ───────────────────────────────────────────────────────────────
+  - name: "list_invoices"
+    description: "List invoices for the firm, optionally filtered by client, case, or status."
+    endpoint: "list-invoices"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          description: "Filter by client UUID (optional)."
+        case_id:
+          type: string
+          format: uuid
+          description: "Filter by case UUID (optional)."
+        status:
+          type: string
+          description: "Exact status filter such as DRAFT, SENT, PAID, OVERDUE, VOID (optional)."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "get_invoice"
+    description: "Get a single invoice including line items and payments."
+    endpoint: "get-invoice"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+          description: "Invoice UUID."
+      required: ["invoice_id"]
+
+  - name: "create_invoice"
+    description: "Create a new invoice with line items for a client."
+    endpoint: "create-invoice"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          description: "Client UUID to bill."
+        case_id:
+          type: string
+          format: uuid
+          description: "Case UUID (optional)."
+        invoice_number:
+          type: string
+          description: "Unique firm invoice number."
+        issue_date:
+          type: string
+          format: date-time
+          description: "Issue ISO date-time."
+        due_date:
+          type: string
+          format: date-time
+          description: "Due ISO date-time."
+        notes: { type: string, description: "Invoice notes (optional)." }
+        items:
+          type: array
+          minItems: 1
+          description: "Invoice line items."
+          items:
+            type: object
+            properties:
+              description: { type: string, description: "Line item description." }
+              quantity:
+                type: number
+                description: "Quantity (default 1)."
+              unit_price:
+                type: number
+                description: "Unit price."
+              tax_rate:
+                type: number
+                description: "Tax rate as a decimal, e.g. 0.20 for 20%."
+              item_code: { type: string, description: "Optional item code." }
+              item_type:
+                type: string
+                enum: ["SERVICE", "EXPENSE", "TIME", "DISCOUNT"]
+                description: "Line classification."
+              time_entry_id:
+                type: string
+                format: uuid
+                description: "Optional linked time entry UUID."
+            required: ["description", "unit_price"]
+      required: ["client_id", "invoice_number", "issue_date", "due_date", "items"]
+
+  - name: "apply_payment"
+    description: "Record a payment against an invoice."
+    endpoint: "apply-payment"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+          description: "Invoice UUID."
+        amount:
+          type: number
+          description: "Payment amount."
+        payment_date:
+          type: string
+          format: date-time
+          description: "Payment ISO date-time."
+        method:
+          type: string
+          enum: ["CASH", "CARD", "TRANSFER", "CHECK"]
+          description: "Payment method."
+        reference_number: { type: string, description: "Reference or check number (optional)." }
+        notes: { type: string, description: "Payment notes (optional)." }
+      required: ["invoice_id", "amount", "payment_date"]
+
+  # ── Law firms ────────────────────────────────────────────────────────────
+  - name: "list_law_firms"
+    description: "List law firms accessible to the current user (typically one)."
+    endpoint: "list-law-firms"
+    method: "POST"
+    parameters:
+      type: object
+      properties: {}
+
+  - name: "get_law_firm"
+    description: "Get a single law firm by UUID."
+    endpoint: "get-law-firm"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        law_firm_id:
+          type: string
+          format: uuid
+          description: "Law firm UUID."
+      required: ["law_firm_id"]
+
+  - name: "update_law_firm"
+    description: "Update the law firm profile (owner or admin only)."
+    endpoint: "update-law-firm"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        law_firm_id:
+          type: string
+          format: uuid
+          description: "Law firm UUID to update."
+        name: { type: string }
+        email: { type: string }
+        phone_number: { type: string }
+        address: { type: string }
+        website: { type: string }
+        tax_id: { type: string }
+        logo_data_url: { type: string }
+      required: ["law_firm_id"]
+
+  # ── Staff ──────────────────────────────────────────────────────────────────
+  - name: "list_lawyers"
+    description: "List lawyers in the current user's firm."
+    endpoint: "list-lawyers"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "search_lawyers"
+    description: "Search lawyers by bar number or specialization."
+    endpoint: "search-lawyers"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        query:
+          type: string
+          description: "Free-text substring to search for."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+      required: ["query"]
+
+  - name: "create_lawyer"
+    description: "Create a new lawyer account in the firm (owner or admin)."
+    endpoint: "create-lawyer"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        email: { type: string, format: email, description: "Account email." }
+        password: { type: string, description: "Initial password." }
+        first_name: { type: string }
+        last_name: { type: string }
+        bar_number: { type: string, description: "Bar number, unique within the firm." }
+        specialization: { type: string, description: "Practice specialization (optional)." }
+        license_expiry_date:
+          type: string
+          format: date-time
+          description: "License expiry ISO date-time (optional)."
+        is_active:
+          type: boolean
+          description: "Whether the account is active."
+      required: ["email", "password", "first_name", "last_name", "bar_number"]
+
+  - name: "update_lawyer"
+    description: "Update a lawyer's profile (owner or admin)."
+    endpoint: "update-lawyer"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        lawyer_id:
+          type: string
+          format: uuid
+          description: "Lawyer UUID to update."
+        bar_number: { type: string }
+        specialization: { type: string }
+        license_expiry_date:
+          type: string
+          format: date-time
+        is_active: { type: boolean }
+      required: ["lawyer_id"]
+
+  - name: "list_secretaries"
+    description: "List secretaries in the current user's firm."
+    endpoint: "list-secretaries"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+
+  - name: "search_secretaries"
+    description: "Search secretaries by position."
+    endpoint: "search-secretaries"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        query:
+          type: string
+          description: "Free-text substring to search for."
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: "Maximum number of results to return (default 20)."
+      required: ["query"]
+
+  - name: "create_secretary"
+    description: "Create a new secretary account in the firm (owner or admin)."
+    endpoint: "create-secretary"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        email: { type: string, format: email, description: "Account email." }
+        password: { type: string, description: "Initial password." }
+        first_name: { type: string }
+        last_name: { type: string }
+        position: { type: string, description: "Job position (optional)." }
+        join_date:
+          type: string
+          format: date-time
+          description: "Join ISO date-time (optional)."
+        can_manage_clients: { type: boolean }
+        can_schedule_appointments: { type: boolean }
+        can_upload_documents: { type: boolean }
+        can_manage_billing: { type: boolean }
+        is_active: { type: boolean }
+      required: ["email", "password", "first_name", "last_name"]
+
+  - name: "update_secretary"
+    description: "Update a secretary's profile and permissions (owner or admin)."
+    endpoint: "update-secretary"
+    method: "POST"
+    parameters:
+      type: object
+      properties:
+        secretary_id:
+          type: string
+          format: uuid
+          description: "Secretary UUID to update."
+        position: { type: string }
+        join_date:
+          type: string
+          format: date-time
+        can_manage_clients: { type: boolean }
+        can_schedule_appointments: { type: boolean }
+        can_upload_documents: { type: boolean }
+        can_manage_billing: { type: boolean }
+        is_active: { type: boolean }
+      required: ["secretary_id"]
+
+  # ── Summary ────────────────────────────────────────────────────────────────
+  - name: "summarize_firm_status"
+    description: "Return a high-level firm snapshot including counts, urgent cases, upcoming appointments, and financials."
+    endpoint: "summarize-firm-status"
+    method: "POST"
+    parameters:
+      type: object
+      properties: {}
